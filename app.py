@@ -7,7 +7,8 @@ from nltk.stem import WordNetLemmatizer
 import numpy as np 
 from sklearn.feature_extraction.text import TfidfVectorizer # Only for type reference
 from datetime import datetime
-import pandas as pd # Needed for visualization data structure
+import pandas as pd 
+import plotly.express as px # Added for interactive charting
 
 # --- NLTK Downloads and Initialization (Essential for Preprocessing) ---
 try:
@@ -193,10 +194,11 @@ def get_star_html(rating, size="1.5rem"):
     full_stars = "★" * rating
     empty_stars = "☆" * (5 - rating)
     # Using orange for a vibrant, review-like color
-    return f'<span style="color: orange; font-size: {size};">{full_stars}</span><span style="color: #ccc; font-size: {size};">{empty_stars}</span>'
+    return f'<span style="color: #FFC300; font-size: {size};">{full_stars}</span><span style="color: #ccc; font-size: {size};">{empty_stars}</span>'
+
 
 def display_product_summary(product_id):
-    """Calculates and displays key data science metrics for the product."""
+    """Calculates and displays key data science metrics and charts for the product."""
     reviews = st.session_state.reviews[product_id]
     total_reviews = len(reviews)
     
@@ -204,15 +206,29 @@ def display_product_summary(product_id):
     if total_reviews == 0:
         avg_rating = 0.0
         sentiment_counts = {'Positive': 0, 'Neutral': 0, 'Negative': 0}
+        df_analysis = pd.DataFrame()
     else:
         total_rating = sum(r['user_rating'] for r in reviews)
         avg_rating = total_rating / total_reviews
         
         sentiment_map = {1: 'Positive', 0: 'Neutral', -1: 'Negative'}
-        sentiment_data = [sentiment_map[r['model_score']] for r in reviews]
-        sentiment_counts = pd.Series(sentiment_data).value_counts().reindex(['Positive', 'Neutral', 'Negative'], fill_value=0).to_dict()
+        
+        # Create DataFrame for analysis and charting
+        df_reviews = pd.DataFrame(reviews)
+        df_reviews['sentiment'] = df_reviews['model_score'].apply(lambda x: sentiment_map.get(x, 'Neutral'))
+        
+        # 1. Sentiment Counts for Pie Chart
+        sentiment_counts = df_reviews['sentiment'].value_counts().reindex(['Positive', 'Neutral', 'Negative'], fill_value=0).to_dict()
+        df_sentiment = pd.DataFrame(list(sentiment_counts.items()), columns=['Sentiment', 'Count'])
+
+        # 2. Rolling Average for Line Chart
+        df_reviews['score_numeric'] = df_reviews['model_score'].replace({-1: 1, 0: 3, 1: 5}) # Map model score to 1-5 scale for better visualization
+        df_reviews['rolling_avg'] = df_reviews['score_numeric'].expanding().mean().round(2)
+        df_analysis = df_reviews[['date', 'rolling_avg']]
+
 
     st.subheader("Data Science Analysis Dashboard")
+    st.caption("Insights based on the model's classification of submitted reviews.")
     
     col_total, col_avg, col_pos, col_neg = st.columns(4)
 
@@ -223,26 +239,114 @@ def display_product_summary(product_id):
     col_avg.metric(
         label="Average User Rating", 
         value=f"{avg_rating:.2f} / 5.0", 
-        delta=f"({get_sentiment_text(1)}) Model Score Avg" if total_reviews > 0 else None,
-        delta_color="off"
     )
     
-    # 3. Sentiment Breakdown
-    col_pos.metric(label="Model Positive", value=sentiment_counts['Positive'])
-    col_neg.metric(label="Model Negative", value=sentiment_counts['Negative'])
+    # 3. Sentiment Breakdown Metrics
+    col_pos.metric(label="Model Positive", value=sentiment_counts['Positive'], delta=f"{sentiment_counts['Positive'] / total_reviews * 100:.1f}%" if total_reviews > 0 else None, delta_color="normal")
+    col_neg.metric(label="Model Negative", value=sentiment_counts['Negative'], delta=f"-{sentiment_counts['Negative'] / total_reviews * 100:.1f}%" if total_reviews > 0 else None, delta_color="inverse")
     
-    # Optional: Display a simple bar chart of sentiment distribution
     st.markdown("---")
     
-    # Prepare data for a simple chart
-    chart_data = pd.DataFrame(
-        list(sentiment_counts.items()),
-        columns=['Sentiment', 'Count']
-    )
-    st.bar_chart(chart_data, x='Sentiment', y='Count', color='Sentiment')
-    
+    chart_col_1, chart_col_2 = st.columns(2)
+
+    with chart_col_1:
+        st.markdown("**Model Sentiment Distribution**")
+        if total_reviews > 0:
+            color_map = {'Positive': 'green', 'Neutral': 'orange', 'Negative': 'red'}
+            fig = px.pie(
+                df_sentiment, 
+                values='Count', 
+                names='Sentiment', 
+                title='Percentage of Model Classification',
+                color='Sentiment',
+                color_discrete_map=color_map
+            )
+            fig.update_traces(textposition='inside', textinfo='percent+label')
+            fig.update_layout(showlegend=False, margin=dict(t=30, b=0, l=0, r=0))
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("Submit reviews to see the sentiment distribution chart.")
+
+    with chart_col_2:
+        st.markdown("**Average Sentiment Trend Over Time**")
+        if total_reviews > 1:
+            # Map sentiment score for better line chart visualization
+            fig_line = px.line(
+                df_analysis,
+                x=df_analysis.index, # Use index as review number
+                y='rolling_avg',
+                title='Rolling Average Model Score (1=Bad, 5=Great)',
+                markers=True
+            )
+            fig_line.update_traces(line_color='#007bff')
+            fig_line.update_layout(margin=dict(t=30, b=0, l=0, r=0))
+            fig_line.update_xaxes(title_text="Review Submission Order")
+            fig_line.update_yaxes(range=[1, 5], title_text="Rolling Average Score")
+            st.plotly_chart(fig_line, use_container_width=True)
+        else:
+            st.info("Need at least two reviews to show sentiment trend.")
+
     st.markdown("---")
 
+def display_overall_dashboard():
+    """Displays aggregated metrics across all products."""
+    all_reviews = []
+    for product_id, reviews in st.session_state.reviews.items():
+        product_name = next(p["name"] for p in PRODUCTS if p["id"] == product_id)
+        for review in reviews:
+            review_copy = review.copy()
+            review_copy['product'] = product_name
+            all_reviews.append(review_copy)
+            
+    st.title("🌎 E-commerce Store Analytics Overview")
+    st.markdown("This dashboard provides a high-level comparison of model performance and sentiment across all products.")
+
+    if not all_reviews:
+        st.warning("No reviews submitted across the entire store yet. Submit a few reviews in the product tabs to populate this dashboard!")
+        return
+        
+    df_all = pd.DataFrame(all_reviews)
+    total_reviews_store = len(df_all)
+
+    # Calculate store-wide average user rating
+    avg_store_rating = df_all['user_rating'].mean().round(2)
+    
+    col_1, col_2, col_3 = st.columns(3)
+    col_1.metric("Total Store Reviews", total_reviews_store)
+    col_2.metric("Overall Average User Rating", f"{avg_store_rating} / 5.0")
+    
+    # Calculate product sentiment comparison
+    sentiment_map = {1: 'Positive', 0: 'Neutral', -1: 'Negative'}
+    df_all['sentiment'] = df_all['model_score'].apply(lambda x: sentiment_map.get(x, 'Neutral'))
+    
+    # Calculate percentage of Positive reviews per product
+    product_comparison = df_all.groupby('product')['sentiment'].value_counts(normalize=True).mul(100).rename('percentage').reset_index()
+    df_positive = product_comparison[product_comparison['sentiment'] == 'Positive'].rename(columns={'percentage': 'Positive %'})
+    df_summary = df_all.groupby('product').agg(
+        Total_Reviews=('text', 'count'),
+        Avg_User_Rating=('user_rating', 'mean')
+    ).reset_index().merge(df_positive[['product', 'Positive %']], on='product', how='left').fillna({'Positive %': 0}).round(2)
+    
+    
+    st.markdown("---")
+    st.subheader("Product Comparison by Model Positive %")
+    
+    # Interactive Bar Chart for Comparison
+    fig_comp = px.bar(
+        df_summary.sort_values(by='Positive %', ascending=False), 
+        x='product', 
+        y='Positive %', 
+        color='Positive %', 
+        color_continuous_scale=px.colors.sequential.Plotly3,
+        hover_data=['Total_Reviews', 'Avg_User_Rating'],
+        labels={'product': 'Product Name', 'Positive %': 'Positive Sentiment (%)'},
+        template='plotly_white'
+    )
+    st.plotly_chart(fig_comp, use_container_width=True)
+    
+    st.markdown("---")
+    st.subheader("Detailed Product Metrics")
+    st.dataframe(df_summary, use_container_width=True)
 
 # --- Main UI Setup ---
 
@@ -300,11 +404,18 @@ st.markdown("---")
 if not model or not vectorizer:
     st.warning("Model assets are not loaded. Cannot run predictions.")
 else:
-    # Create tabs for each product
-    product_tabs = st.tabs([p["name"] for p in PRODUCTS])
+    # Create tabs for overall dashboard and each product
+    all_tabs_names = ["E-commerce Overview"] + [p["name"] for p in PRODUCTS]
+    all_tabs = st.tabs(all_tabs_names)
+    
+    # 1. Overall Dashboard Tab
+    with all_tabs[0]:
+        display_overall_dashboard()
 
+    # 2. Individual Product Tabs
     for i, product in enumerate(PRODUCTS):
-        with product_tabs[i]:
+        # We start at index 1 for the product tabs since index 0 is the overview
+        with all_tabs[i + 1]: 
             
             # Use a container with a class for the product details card effect
             st.markdown('<div class="product-details">', unsafe_allow_html=True)
@@ -407,4 +518,4 @@ else:
 
 # Information footer
 st.markdown("---")
-st.caption("Data Science Project Details: Uses TF-IDF (1,2-grams) + Linear SVM model trained on Amazon data for sentiment classification.")
+st.caption("Data Science Project Details: Uses TF-IDF (1,2-grams) + Linear SVM model. Requires 'sentiment_model_optimized.pkl' and 'tfidf_vectorizer_optimized.pkl'.")
