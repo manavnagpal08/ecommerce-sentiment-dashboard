@@ -6,6 +6,7 @@ from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 import numpy as np 
 from sklearn.feature_extraction.text import TfidfVectorizer # Only for type reference
+from datetime import datetime
 
 # --- NLTK Downloads and Initialization (Essential for Preprocessing) ---
 try:
@@ -77,11 +78,10 @@ def analyze_sentiment(review_text):
     Analyzes sentiment using the locally loaded SVM model.
     """
     if not model or not vectorizer:
-        # Assets failed to load, error already displayed.
         return None 
 
     if not review_text.strip():
-        st.error("Please enter a review to analyze.")
+        # This error is usually handled by the calling function
         return None
     
     try:
@@ -115,60 +115,157 @@ def analyze_sentiment(review_text):
 
 
 # ==============================================================================
-# 4. Streamlit UI
+# 4. Product Data and Streamlit UI
 # ==============================================================================
 
+PRODUCTS = [
+    {
+        "id": "coffee_001",
+        "name": "Premium Organic Coffee Blend",
+        "description": "A rich, dark roast sourced from sustainable farms. Notes of chocolate, caramel, and a smooth finish. Perfect for daily brewing.",
+        "image_url": "https://placehold.co/600x400/ef4444/ffffff?text=Premium+Coffee"
+    },
+    {
+        "id": "tea_002",
+        "name": "Lavender Earl Grey Tea",
+        "description": "A calming black tea blended with French lavender and bergamot. Ideal for evening relaxation.",
+        "image_url": "https://placehold.co/600x400/60a5fa/ffffff?text=Earl+Grey+Tea"
+    },
+    {
+        "id": "snack_003",
+        "name": "Artisan Sea Salt Crackers",
+        "description": "Hand-baked, crispy crackers lightly dusted with sea salt. Great with cheese or dips.",
+        "image_url": "https://placehold.co/600x400/22c55e/ffffff?text=Crackers"
+    }
+]
+
+# --- Session State Initialization ---
+if 'reviews' not in st.session_state:
+    st.session_state.reviews = {product["id"]: [] for product in PRODUCTS}
+
+# --- Review Submission Callback ---
+def submit_review(product_id):
+    """Handles the review submission and prediction process."""
+    # Get the review from the session state key specific to this product
+    review_text = st.session_state[f"review_input_{product_id}"]
+    
+    if not review_text:
+        st.error("Review cannot be empty!")
+        return
+
+    with st.spinner(f'Analyzing sentiment for {product_id}...'):
+        analysis_result = analyze_sentiment(review_text)
+
+    if analysis_result:
+        new_review = {
+            "text": review_text,
+            "score": analysis_result["sentimentScore"],
+            "reasoning": analysis_result["reasoning"],
+            "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
+        
+        # Add review to the session state for the specific product
+        st.session_state.reviews[product_id].insert(0, new_review)
+        st.success(f"Review submitted! Sentiment classified as: {get_sentiment_text(new_review['score'])}")
+        
+        # Clear the input box after submission
+        st.session_state[f"review_input_{product_id}"] = ""
+
+# --- Utility Function ---
+def get_sentiment_text(score):
+    """Maps score to display text and color."""
+    if score == 1:
+        return "Positive"
+    elif score == -1:
+        return "Negative"
+    else:
+        return "Neutral"
+
+# --- Main UI Setup ---
+
 st.set_page_config(
-    page_title="Local Review Sentiment Analyzer (SVM)", 
-    layout="centered",
+    page_title="Local E-commerce Sentiment Analyzer", 
+    layout="wide",
     initial_sidebar_state="collapsed"
 )
 
-st.title("🛍️ E-commerce Review Sentiment Analyzer (Local SVM)")
-st.markdown("This tool uses a local TF-IDF + Linear SVM model to classify reviews.")
+st.title("🛍️ E-commerce Product Review Simulator")
+st.markdown("Select a product below to view its details, submit a review, and see the real-time sentiment analysis provided by the **Local SVM Model**.")
 
-# Ensure model assets are loaded before proceeding
-if model and vectorizer:
-    # Input area for the user review
-    review_input = st.text_area(
-        "Enter a Customer Review:",
-        placeholder="e.g., The coffee was bitter and the shipping took three weeks. Very disappointing!",
-        height=150
-    )
+if not model or not vectorizer:
+    st.warning("Model assets are not loaded. Cannot run predictions.")
+else:
+    # Create tabs for each product
+    product_tabs = st.tabs([p["name"] for p in PRODUCTS])
 
-    # Button to trigger the analysis
-    if st.button("Analyze Sentiment", type="primary"):
-        with st.spinner('Running prediction on local SVM model...'):
-            analysis_result = analyze_sentiment(review_input)
-        
-        if analysis_result:
-            score = analysis_result.get("sentimentScore")
-            reasoning = analysis_result.get("reasoning", "No detailed reasoning provided.")
-
-            st.header("Analysis Result")
+    for i, product in enumerate(PRODUCTS):
+        with product_tabs[i]:
+            st.header(product["name"])
             
-            # Determine display style based on the score
-            if score == 1:
-                st.success("✅ Positive Review (Score: +1)")
-                sentiment_text = "Positive"
-                color = "green"
-            elif score == -1:
-                st.error("💔 Negative Review (Score: -1)")
-                sentiment_text = "Negative"
-                color = "red"
-            elif score == 0:
-                st.info("🟡 Neutral Review (Score: 0)")
-                sentiment_text = "Neutral"
-                color = "orange"
+            col1, col2 = st.columns([1, 2])
+            
+            with col1:
+                st.image(product["image_url"], caption=product["name"], use_column_width=True)
+                st.markdown(f"**Product ID:** `{product['id']}`")
+                
+            with col2:
+                st.subheader("Description")
+                st.write(product["description"])
+                st.markdown("---")
+                
+                # Review Submission Form
+                with st.form(key=f"form_{product['id']}"):
+                    st.subheader("Submit Your Review")
+                    
+                    # Use a unique key for the text area for the submission callback
+                    review_input = st.text_area(
+                        "Your Feedback:",
+                        placeholder=f"Tell us what you think about the {product['name']}...",
+                        key=f"review_input_{product['id']}",
+                        height=100
+                    )
+                    
+                    submit_button = st.form_submit_button(
+                        "Analyze & Submit Review",
+                        type="primary",
+                        on_click=submit_review,
+                        args=(product["id"],)
+                    )
+            
+            st.markdown("---")
+            st.subheader("Customer Reviews")
+            
+            # Display Existing Reviews
+            current_reviews = st.session_state.reviews[product["id"]]
+            
+            if current_reviews:
+                for review in current_reviews:
+                    score = review["score"]
+                    sentiment_text = get_sentiment_text(score)
+                    
+                    # Custom styling based on score
+                    if score == 1:
+                        icon, color = "✅", "green"
+                    elif score == -1:
+                        icon, color = "💔", "red"
+                    else:
+                        icon, color = "🟡", "orange"
+                    
+                    st.markdown(f"""
+                    <div style="border: 1px solid #ddd; padding: 15px; margin-bottom: 10px; border-radius: 8px;">
+                        <p style="font-size: 1.1em; font-weight: bold; color: {color};">{icon} {sentiment_text} Review</p>
+                        <p>"{review['text']}"</p>
+                        <p style="font-size: 0.9em; color: #666;">
+                            **Model Reasoning:** *{review['reasoning']}*
+                        </p>
+                        <p style="font-size: 0.8em; color: #999; text-align: right;">
+                            Submitted: {review['date']}
+                        </p>
+                    </div>
+                    """, unsafe_allow_html=True)
             else:
-                st.warning(f"❓ Unknown Score: {score}")
-                sentiment_text = "Uncertain"
-                color = "gray"
+                st.info("No reviews yet. Be the first to leave one!")
 
-            st.markdown(f"**Overall Sentiment:** <span style='color:{color}; font-size: 1.25em;'>{sentiment_text}</span>", unsafe_allow_html=True)
-            
-            st.subheader("Model Reasoning:")
-            st.markdown(f"*{reasoning}*")
 
 # Information footer
 st.markdown("---")
