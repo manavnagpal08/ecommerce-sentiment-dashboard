@@ -5,8 +5,8 @@ import joblib
 # ==============================
 # Load trained model & vectorizer
 # ==============================
-model = joblib.load("sentiment_model.pkl")
-vectorizer = joblib.load("tfidf_vectorizer.pkl")
+model = joblib.load("sentiment_model_optimized.pkl")
+vectorizer = joblib.load("tfidf_vectorizer_optimized.pkl")
 
 # ==============================
 # Helper: Predict sentiment
