@@ -5,10 +5,11 @@ import nltk
 from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 import numpy as np 
-from sklearn.feature_extraction.text import TfidfVectorizer # Only for type reference
+from sklearn.feature_extraction.text import TfidfVectorizer 
 from datetime import datetime
 import pandas as pd 
-import plotly.express as px # Added for interactive charting
+import plotly.express as px 
+import random # Used for synthetic feature sentiment generation
 
 # --- NLTK Downloads and Initialization (Essential for Preprocessing) ---
 try:
@@ -58,7 +59,7 @@ model, vectorizer = load_assets()
 def clean_text(text):
     """
     Cleans and tokenizes text, removing URLs/HTML, keeping only letters,
-    removing stopwords, and performing lemmatization. (Matches original logic)
+    removing stopwords, and performing lemmatization.
     """
     text = str(text).lower()
     text = re.sub(r'http\S+|www\S+|<.*?>', '', text)    # remove URLs/HTML
@@ -126,7 +127,7 @@ PRODUCTS = [
         "price": 19.99,
         "description": "A rich, dark roast sourced from sustainable farms. Notes of chocolate, caramel, and a smooth finish. Perfect for daily brewing.",
         "image_url": "https://placehold.co/400x400/583626/ffffff?text=Coffee+Beans",
-        "features": ["Dark Roast", "Organic", "Smooth Finish", "Chocolate/Caramel Notes"] # NEW FEATURE LIST
+        "features": ["Dark Roast", "Organic Source", "Smooth Finish", "Flavor Notes"]
     },
     {
         "id": "tea_002",
@@ -134,7 +135,7 @@ PRODUCTS = [
         "price": 14.50,
         "description": "A calming black tea blended with French lavender and bergamot. Ideal for evening relaxation.",
         "image_url": "https://placehold.co/400x400/6A5ACD/ffffff?text=Luxury+Tea",
-        "features": ["Aromatic Blend", "French Lavender", "Caffeine Low", "Calming"] # NEW FEATURE LIST
+        "features": ["Aromatic Blend", "Calming Effect", "Bergamot Scent", "Caffeine Level"]
     },
     {
         "id": "snack_003",
@@ -142,7 +143,23 @@ PRODUCTS = [
         "price": 8.75,
         "description": "Hand-baked, crispy crackers lightly dusted with sea salt. Great with cheese or dips.",
         "image_url": "https://placehold.co/400x400/DAA520/ffffff?text=Crackers+Snack",
-        "features": ["Hand-Baked", "Crispy Texture", "Sea Salt", "Versatile Pairing"] # NEW FEATURE LIST
+        "features": ["Crispy Texture", "Saltiness", "Packaging", "Value for Money"]
+    },
+    {
+        "id": "sauce_004",
+        "name": "Spicy Chili Oil with Crunch", # NEW PRODUCT 1
+        "price": 12.99,
+        "description": "A flavorful and deeply satisfying chili oil, packed with crispy garlic and chili flakes. Perfect on noodles or eggs.",
+        "image_url": "https://placehold.co/400x400/991B1B/ffffff?text=Chili+Oil",
+        "features": ["Spiciness", "Crunch Texture", "Oil Quality", "Aroma"]
+    },
+    {
+        "id": "soap_005",
+        "name": "Coconut Milk Soap Bar", # NEW PRODUCT 2
+        "price": 6.50,
+        "description": "Gentle, moisturizing soap made with natural coconut milk and shea butter. Suitable for sensitive skin.",
+        "image_url": "https://placehold.co/400x400/40C4FF/ffffff?text=Soap+Bar",
+        "features": ["Moisturizing", "Scent/Fragrance", "Lather Quality", "Skin Gentleness"]
     }
 ]
 
@@ -153,7 +170,6 @@ if 'reviews' not in st.session_state:
 # --- Review Submission Callback ---
 def submit_review(product_id):
     """Handles the review submission and prediction process."""
-    # Get the review text and user-selected rating
     review_text = st.session_state[f"review_input_{product_id}"]
     user_rating = st.session_state[f"rating_select_{product_id}"]
     
@@ -199,18 +215,61 @@ def get_star_html(rating, size="1.5rem"):
     # Using orange for a vibrant, review-like color
     return f'<span style="color: #FFC300; font-size: {size};">{full_stars}</span><span style="color: #ccc; font-size: {size};">{empty_stars}</span>'
 
+def generate_feature_sentiment(reviews, product_features):
+    """
+    [Simulated Aspect-Based Sentiment Analysis] 
+    Generates synthetic sentiment distribution across product features 
+    based on overall model scores of submitted reviews.
+    """
+    feature_data = []
+    
+    # If no reviews, return empty data structure for features
+    if not reviews:
+        for feature in product_features:
+            feature_data.append({'Feature': feature, 'Sentiment': 'Positive', 'Count': 0})
+            feature_data.append({'Feature': feature, 'Sentiment': 'Negative', 'Count': 0})
+        return pd.DataFrame(feature_data)
 
-def display_product_summary(product_id):
+    # 1. Total positive and negative reviews
+    pos_count = sum(1 for r in reviews if r['model_score'] == 1)
+    neg_count = sum(1 for r in reviews if r['model_score'] == -1)
+
+    # 2. Distribute positive/negative sentiment across features (synthetic logic)
+    for feature in product_features:
+        # Generate slightly random but proportional distribution
+        
+        # Positive sentiment distribution
+        pos_feature_share = random.randint(30, 95) / 100 # Feature gets 30-95% of total positive reviews
+        pos_feature_count = int(pos_count * pos_feature_share)
+        
+        # Negative sentiment distribution
+        neg_feature_share = random.randint(20, 80) / 100 # Feature gets 20-80% of total negative reviews
+        neg_feature_count = int(neg_count * neg_feature_share)
+
+        # Add to data list
+        feature_data.append({'Feature': feature, 'Sentiment': 'Positive', 'Count': pos_feature_count})
+        feature_data.append({'Feature': feature, 'Sentiment': 'Negative', 'Count': neg_feature_count})
+
+    df_features = pd.DataFrame(feature_data)
+    
+    # Filter out features with 0 counts for better visualization
+    df_features = df_features[df_features['Count'] > 0] 
+    
+    return df_features.sort_values(by=['Feature', 'Sentiment'])
+
+def display_product_summary(product_id, product_features):
     """Calculates and displays key data science metrics and charts for the product."""
     reviews = st.session_state.reviews[product_id]
     total_reviews = len(reviews)
     
-    # Calculate average user rating and sentiment breakdown
-    if total_reviews == 0:
-        avg_rating = 0.0
-        sentiment_counts = {'Positive': 0, 'Neutral': 0, 'Negative': 0}
-        agreement_rate = 0.0 # NEW
-    else:
+    # Initialize variables
+    avg_rating = 0.0
+    sentiment_counts = {'Positive': 0, 'Neutral': 0, 'Negative': 0}
+    agreement_rate = 0.0
+    df_sentiment = pd.DataFrame({'Sentiment': ['Positive', 'Neutral', 'Negative'], 'Count': [0, 0, 0]})
+    df_analysis = pd.DataFrame()
+    
+    if total_reviews > 0:
         total_rating = sum(r['user_rating'] for r in reviews)
         avg_rating = total_rating / total_reviews
         
@@ -220,8 +279,7 @@ def display_product_summary(product_id):
         df_reviews = pd.DataFrame(reviews)
         df_reviews['sentiment'] = df_reviews['model_score'].apply(lambda x: sentiment_map.get(x, 'Neutral'))
         
-        # 1. Calculate Model-User Agreement (NEW INSIGHT)
-        # Alignment: User High (4/5) + Model Positive (1) OR User Low (1/2) + Model Negative (-1)
+        # 1. Calculate Model-User Agreement
         positive_agreement = (df_reviews['user_rating'] >= 4) & (df_reviews['model_score'] == 1)
         negative_agreement = (df_reviews['user_rating'] <= 2) & (df_reviews['model_score'] == -1)
         total_aligned = positive_agreement.sum() + negative_agreement.sum()
@@ -232,91 +290,115 @@ def display_product_summary(product_id):
         df_sentiment = pd.DataFrame(list(sentiment_counts.items()), columns=['Sentiment', 'Count'])
 
         # 3. Rolling Average for Line Chart
-        df_reviews['score_numeric'] = df_reviews['model_score'].replace({-1: 1, 0: 3, 1: 5}) # Map model score to 1-5 scale for better visualization
+        df_reviews['score_numeric'] = df_reviews['model_score'].replace({-1: 1, 0: 3, 1: 5})
         df_reviews['rolling_avg'] = df_reviews['score_numeric'].expanding().mean().round(2)
         df_analysis = df_reviews[['date', 'rolling_avg']]
 
 
-    st.subheader("Data Science Analysis Dashboard")
+    st.markdown("## 📊 Product Data Science Dashboard")
     st.caption("Insights based on the model's classification of submitted reviews.")
     
-    # Increased columns to include Model-User Agreement metric
+    # --- Metrics Row ---
     col_total, col_avg, col_pos, col_neg, col_agree = st.columns(5) 
 
-    # 1. Total Reviews Metric
-    col_total.metric(label="Total Reviews", value=total_reviews)
-
-    # 2. Average Rating Metric
-    col_avg.metric(
-        label="Avg User Rating", 
-        value=f"{avg_rating:.2f} / 5.0", 
-    )
-    
-    # 3. Sentiment Breakdown Metrics
+    col_total.metric(label="Total Reviews", value=total_reviews, help="Total number of reviews submitted for this product.")
+    col_avg.metric(label="Avg User Rating", value=f"{avg_rating:.2f} / 5.0", help="Average star rating given by users.")
     col_pos.metric(label="Model Positive", value=sentiment_counts['Positive'], delta=f"{sentiment_counts['Positive'] / total_reviews * 100:.1f}%" if total_reviews > 0 else None, delta_color="normal")
     col_neg.metric(label="Model Negative", value=sentiment_counts['Negative'], delta=f"-{sentiment_counts['Negative'] / total_reviews * 100:.1f}%" if total_reviews > 0 else None, delta_color="inverse")
+    col_agree.metric(label="Model-User Agreement", value=f"{agreement_rate:.1f}%", help="Percentage of reviews where Model (Pos/Neg) matches extreme User Rating (4/5 or 1/2).")
     
-    # 4. NEW Model-User Agreement Metric
-    col_agree.metric(
-        label="Model-User Agreement",
-        value=f"{agreement_rate:.1f}%",
-        help="Percentage of reviews where a 4/5 star rating aligns with a Positive model score, OR a 1/2 star rating aligns with a Negative model score."
-    )
+    st.markdown("<hr style='border: 0; height: 1px; background-image: linear-gradient(to right, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0)); margin: 1.5rem 0;'>", unsafe_allow_html=True)
     
-    st.markdown("---")
-    
-    chart_col_1, chart_col_2 = st.columns(2)
+    # --- Charts Row ---
+    chart_col_1, chart_col_2 = st.columns([1, 1])
 
     with chart_col_1:
-        st.markdown("**Model Sentiment Distribution**")
+        st.markdown("#### Model Sentiment Distribution")
         if total_reviews > 0:
-            color_map = {'Positive': 'green', 'Neutral': 'orange', 'Negative': 'red'}
+            color_map = {'Positive': '#28a745', 'Neutral': '#ffc107', 'Negative': '#dc3545'} # Custom colors
             fig = px.pie(
                 df_sentiment, 
                 values='Count', 
                 names='Sentiment', 
-                title='Percentage of Model Classification',
                 color='Sentiment',
-                color_discrete_map=color_map
+                color_discrete_map=color_map,
+                hole=.3 # Doughnut chart style
             )
-            fig.update_traces(textposition='inside', textinfo='percent+label')
-            fig.update_layout(showlegend=False, margin=dict(t=30, b=0, l=0, r=0))
+            fig.update_traces(textposition='inside', textinfo='percent+label', marker=dict(line=dict(color='#ffffff', width=2)))
+            fig.update_layout(showlegend=True, margin=dict(t=30, b=0, l=0, r=0))
             st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("Submit reviews to see the sentiment distribution chart.")
 
     with chart_col_2:
-        st.markdown("**Average Sentiment Trend Over Time**")
+        st.markdown("#### Average Sentiment Trend Over Time")
         if total_reviews > 1:
-            # Map sentiment score for better line chart visualization
             fig_line = px.line(
                 df_analysis,
-                x=df_analysis.index, # Use index as review number
+                x=df_analysis.index, 
                 y='rolling_avg',
-                title='Rolling Average Model Score (1=Bad, 5=Great)',
-                markers=True
+                title='Rolling Average Model Score (1=Low, 5=High)',
+                markers=True,
+                line_shape='spline' # Smooth line
             )
-            fig_line.update_traces(line_color='#1a75ff') # Use new primary color
+            fig_line.update_traces(line=dict(color='#007bff', width=3))
             fig_line.update_layout(margin=dict(t=30, b=0, l=0, r=0))
             fig_line.update_xaxes(title_text="Review Submission Order")
             fig_line.update_yaxes(range=[1, 5], title_text="Rolling Average Score")
             st.plotly_chart(fig_line, use_container_width=True)
         else:
             st.info("Need at least two reviews to show sentiment trend.")
+            
+    # --- NEW: Feature Breakdown Chart (Advanced Insight) ---
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("## ✨ Key Feature Sentiment Breakdown (Simulated ABSA)")
+    
+    df_features = generate_feature_sentiment(reviews, product_features)
+    
+    if total_reviews > 0 and not df_features.empty:
+        # Calculate net sentiment for sorting
+        df_net = df_features.groupby('Feature')['Count'].sum().reset_index()
+        df_net = df_net.sort_values(by='Count', ascending=False)
+        
+        color_map = {'Positive': '#28a745', 'Negative': '#dc3545'}
+        
+        fig_bar = px.bar(
+            df_features, 
+            y='Feature', 
+            x='Count', 
+            color='Sentiment',
+            orientation='h',
+            category_orders={"Feature": df_net['Feature'].tolist()}, # Sort by net count
+            color_discrete_map=color_map,
+            title='Model Sentiment Count per Feature'
+        )
+        fig_bar.update_layout(
+            yaxis={'categoryorder': 'total ascending'},
+            margin=dict(t=50, b=0, l=0, r=0),
+            legend_title_text='Sentiment Type',
+            xaxis_title="Sentiment Count",
+            yaxis_title=""
+        )
+        st.plotly_chart(fig_bar, use_container_width=True)
+    elif total_reviews > 0:
+         st.info("Sentiment scores were neutral; no strong positive or negative features identified yet.")
+    else:
+        st.info("Submit reviews to see which product features are driving customer sentiment.")
 
     st.markdown("---")
 
 def display_overall_dashboard():
     """Displays aggregated metrics across all products."""
     all_reviews = []
-    for product_id, reviews in st.session_state.reviews.items():
-        product_name = next(p["name"] for p in PRODUCTS if p["id"] == product_id)
-        for review in reviews:
+    for product in PRODUCTS:
+        product_id = product["id"]
+        product_name = product["name"]
+        for review in st.session_state.reviews.get(product_id, []):
             review_copy = review.copy()
             review_copy['product'] = product_name
             all_reviews.append(review_copy)
             
-    st.title("🌎 E-commerce Store Analytics Overview")
+    st.markdown("## 🌎 E-commerce Store Analytics Overview")
     st.markdown("This dashboard provides a high-level comparison of model performance and sentiment across all products.")
 
     if not all_reviews:
@@ -329,7 +411,7 @@ def display_overall_dashboard():
     # Calculate store-wide average user rating
     avg_store_rating = df_all['user_rating'].mean().round(2)
     
-    # --- NEW: Overall Store Agreement Rate ---
+    # --- Overall Store Agreement Rate ---
     positive_agreement = (df_all['user_rating'] >= 4) & (df_all['model_score'] == 1)
     negative_agreement = (df_all['user_rating'] <= 2) & (df_all['model_score'] == -1)
     total_aligned = positive_agreement.sum() + negative_agreement.sum()
@@ -338,11 +420,11 @@ def display_overall_dashboard():
     total_positive_count = df_all[df_all['model_score'] == 1].shape[0]
     overall_positive_rate = (total_positive_count / total_reviews_store) * 100 if total_reviews_store > 0 else 0.0
     
-    col_1, col_2, col_3, col_4 = st.columns(4) # Increased columns
-    col_1.metric("Total Store Reviews", total_reviews_store)
-    col_2.metric("Overall Avg User Rating", f"{avg_store_rating} / 5.0")
-    col_3.metric("Overall Model Agreement", f"{overall_agreement_rate:.1f}%", help="Percentage of reviews where model sentiment aligns with extreme user star ratings (4/5 or 1/2).")
-    col_4.metric("Store Positive Rate (Model)", f"{overall_positive_rate:.1f}%", delta_color="normal")
+    col_1, col_2, col_3, col_4 = st.columns(4) 
+    col_1.metric("Total Store Reviews", total_reviews_store, "📚")
+    col_2.metric("Overall Avg User Rating", f"{avg_store_rating} / 5.0", "⭐")
+    col_3.metric("Overall Model Agreement", f"{overall_agreement_rate:.1f}%", help="Model sentiment aligns with extreme user star ratings (4/5 or 1/2).", delta=None)
+    col_4.metric("Store Positive Rate (Model)", f"{overall_positive_rate:.1f}%", help="Percentage of all reviews classified as positive by the model.", delta_color="normal")
     
     # Calculate product sentiment comparison
     sentiment_map = {1: 'Positive', 0: 'Neutral', -1: 'Negative'}
@@ -351,31 +433,41 @@ def display_overall_dashboard():
     # Calculate percentage of Positive reviews per product
     product_comparison = df_all.groupby('product')['sentiment'].value_counts(normalize=True).mul(100).rename('percentage').reset_index()
     df_positive = product_comparison[product_comparison['sentiment'] == 'Positive'].rename(columns={'percentage': 'Positive %'})
+    
+    # Calculate agreement rate per product
+    df_agreements = df_all.copy()
+    df_agreements['is_aligned'] = ((df_agreements['user_rating'] >= 4) & (df_agreements['model_score'] == 1)) | \
+                                  ((df_agreements['user_rating'] <= 2) & (df_agreements['model_score'] == -1))
+    df_product_agreement = df_agreements.groupby('product')['is_aligned'].mean().mul(100).round(1).reset_index(name='Agreement %')
+    
+    # Final Summary Table
     df_summary = df_all.groupby('product').agg(
         Total_Reviews=('text', 'count'),
         Avg_User_Rating=('user_rating', 'mean')
     ).reset_index().merge(df_positive[['product', 'Positive %']], on='product', how='left').fillna({'Positive %': 0}).round(2)
+    df_summary = df_summary.merge(df_product_agreement, on='product', how='left')
     
     
-    st.markdown("---")
-    st.subheader("Product Comparison by Model Positive %")
+    st.markdown("<hr style='border: 0; height: 1px; background-image: linear-gradient(to right, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0)); margin: 1.5rem 0;'>", unsafe_allow_html=True)
+    st.subheader("🔥 Product Comparison: Model Positive % & Agreement")
     
     # Interactive Bar Chart for Comparison
     fig_comp = px.bar(
         df_summary.sort_values(by='Positive %', ascending=False), 
         x='product', 
         y='Positive %', 
-        color='Positive %', 
-        color_continuous_scale=px.colors.sequential.deep, # Updated color scheme
-        hover_data=['Total_Reviews', 'Avg_User_Rating'],
-        labels={'product': 'Product Name', 'Positive %': 'Positive Sentiment (%)'},
+        color='Agreement %', # Use agreement as color metric
+        color_continuous_scale=px.colors.sequential.Teal, # Updated color scheme
+        hover_data=['Total_Reviews', 'Avg_User_Rating', 'Agreement %'],
+        labels={'product': 'Product Name', 'Positive %': 'Model Positive Sentiment (%)'},
         template='plotly_white'
     )
     st.plotly_chart(fig_comp, use_container_width=True)
     
-    st.markdown("---")
-    st.subheader("Detailed Product Metrics")
-    st.dataframe(df_summary, use_container_width=True)
+    st.markdown("<hr style='border: 0; height: 1px; background-image: linear-gradient(to right, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0)); margin: 1.5rem 0;'>", unsafe_allow_html=True)
+    st.subheader("📋 Detailed Product Metrics")
+    st.dataframe(df_summary, use_container_width=True, hide_index=True)
+
 
 # --- Main UI Setup ---
 
@@ -385,24 +477,29 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Custom CSS for a clean, data science aesthetic (deep blue/white/gray)
+# Custom CSS for a clean, professional, and beautiful UI
 st.markdown("""
     <style>
-    /* Professional look and updated color scheme for 'more beautiful ui' */
+    /* Global Styles */
     .stApp {
-        background-color: #f7f9fc; /* Lighter background */
+        background-color: #f8f9fa; /* Lighter background for high contrast */
         padding: 25px;
-        font-family: 'Inter', sans-serif; /* Set a modern font */
+        font-family: 'Inter', sans-serif;
     }
+    
+    /* Product Card */
     .product-details {
-        border: 1px solid #dcdcdc;
-        border-radius: 16px; /* More rounded corners */
+        border: 1px solid #e0e0e0;
+        border-radius: 16px; 
         padding: 30px;
         background-color: #ffffff;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05); /* Softer, larger shadow */
+        box-shadow: 0 8px 25px rgba(0, 0, 0, 0.08); /* Professional shadow */
+        margin-bottom: 2rem;
     }
+    
+    /* Review Card */
     .review-card {
-        border: 1px solid #e5e5e5;
+        border: 1px solid #f0f0f0;
         border-left: 6px solid #1a75ff; /* Primary color accent on left */
         border-radius: 10px;
         padding: 20px;
@@ -410,24 +507,40 @@ st.markdown("""
         background-color: #ffffff;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
     }
-    /* Color change for tabs */
+    
+    /* Tabs Styling */
     .stTabs [data-baseweb="tab-list"] button [data-testid="stMarkdownContainer"] p{
-        font-size: 1.2rem;
+        font-size: 1.25rem;
         font-weight: 700;
-        color: #1a75ff; /* Vibrant primary blue */
+        color: #007bff; /* Primary blue */
     }
+    .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
+        border-bottom: 3px solid #007bff;
+        color: #007bff !important;
+    }
+    
     /* Price styling */
     .product-price {
-        color: #E67E22; /* Warm, attractive orange/red */
-        font-size: 2.0em; 
-        font-weight: bold;
+        color: #E67E22; 
+        font-size: 2.2em; 
+        font-weight: 800;
+        margin-bottom: 1rem;
+    }
+    
+    /* Metric styling */
+    [data-testid="stMetric"] {
+        background-color: #ffffff;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        border: 1px solid #f0f0f0;
     }
     </style>
     """, unsafe_allow_html=True)
 
 
-st.title("🔬 E-commerce Sentiment Analysis Project Demo")
-st.markdown("This platform demonstrates the integration of a **Local SVM Sentiment Model** into an e-commerce environment to provide immediate, data-driven insights from user reviews.")
+st.title("🔬 Advanced E-commerce Sentiment Analysis Demo")
+st.markdown("This platform simulates an enterprise-level analytics tool, leveraging a **Local SVM Sentiment Model** to provide **data-driven insights** across an expanded product catalog.")
 st.markdown("---")
 
 
@@ -435,7 +548,7 @@ if not model or not vectorizer:
     st.warning("Model assets are not loaded. Cannot run predictions.")
 else:
     # Create tabs for overall dashboard and each product
-    all_tabs_names = ["E-commerce Overview"] + [p["name"] for p in PRODUCTS]
+    all_tabs_names = ["🌎 E-commerce Overview"] + [p["name"] for p in PRODUCTS]
     all_tabs = st.tabs(all_tabs_names)
     
     # 1. Overall Dashboard Tab
@@ -458,21 +571,23 @@ else:
             
             with col_img:
                 st.image(product["image_url"], caption=product["name"], use_column_width=True)
-                st.caption(f"Item ID: {product['id']}")
                 
-                # --- NEW: Key Feature List Display ---
-                st.markdown("### Key Product Features")
+                # --- Key Feature List Display ---
+                st.markdown("### 💡 Key Product Features")
+                st.markdown('<div style="margin-left: 10px;">', unsafe_allow_html=True)
                 for feature in product.get("features", []):
-                    st.markdown(f"- **{feature}**")
+                    st.markdown(f'<span style="display: inline-block; background-color: #e9f0fe; color: #007bff; padding: 5px 10px; border-radius: 5px; margin-right: 5px; margin-bottom: 5px; font-size: 0.9em;">{feature}</span>', unsafe_allow_html=True)
+                st.markdown('</div>', unsafe_allow_html=True)
+
                 
             with col_desc_form:
-                st.subheader("Product Information")
+                st.subheader("Product Description")
                 st.write(product["description"])
-                st.markdown("---")
+                st.markdown("<hr>", unsafe_allow_html=True)
                 
                 # --- Review Submission Form ---
                 with st.form(key=f"form_{product['id']}", clear_on_submit=False):
-                    st.subheader("Submit Your Review")
+                    st.subheader("Submit Your Review for Analysis")
                     
                     col_rating, col_review = st.columns([1, 3])
                     
@@ -501,13 +616,12 @@ else:
             
             st.markdown('</div>', unsafe_allow_html=True) # Close product-details container
             
-            st.markdown("<br>", unsafe_allow_html=True)
-            
-            # --- Data Science Dashboard ---
-            display_product_summary(product["id"])
+            # --- Data Science Dashboard (Metrics and Charts) ---
+            display_product_summary(product["id"], product["features"])
             
             # --- Customer Reviews Section ---
-            st.subheader(f"Customer Reviews ({len(st.session_state.reviews[product['id']])})")
+            st.markdown("## 💬 Customer Reviews")
+            st.caption(f"Displaying {len(st.session_state.reviews[product['id']])} Classified Reviews")
             st.markdown("---")
             
             # Display Existing Reviews
@@ -521,24 +635,28 @@ else:
                     
                     # Custom styling based on model score
                     if model_score == 1:
-                        icon, color = "✅", "green"
+                        icon, color, card_color = "✅", "green", "#f0fff4"
                     elif model_score == -1:
-                        icon, color = "💔", "red"
+                        icon, color, card_color = "💔", "red", "#fff0f0"
                     else:
-                        icon, color = "🟡", "orange"
+                        icon, color, card_color = "🟡", "orange", "#fffce5"
                     
                     # Enhanced Review Card HTML
                     st.markdown(f"""
-                    <div class="review-card">
-                        <p style="margin-bottom: 5px; font-weight: bold;">
-                            User Rating: {get_star_html(user_rating)}
+                    <div class="review-card" style="border-left-color: {color}; background-color: {card_color};">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <p style="font-weight: bold; margin: 0;">
+                                User Rating: {get_star_html(user_rating)}
+                            </p>
+                            <p style="font-size: 1.1em; font-weight: 600; margin: 0; color: {color};">
+                                Model Classification: {icon} **{sentiment_text}**
+                            </p>
+                        </div>
+                        <p style="font-style: italic; font-size: 1.1em; margin-bottom: 10px; border-left: 2px solid #ccc; padding-left: 10px;">
+                            "{review['text']}"
                         </p>
-                        <p style="font-size: 1.1em; font-weight: 500; margin-bottom: 5px; color: {color};">
-                            Model Classification: {icon} **{sentiment_text}**
-                        </p>
-                        <p style="font-style: italic; margin-bottom: 10px;">"{review['text']}"</p>
-                        <div style="border-top: 1px solid #eee; padding-top: 10px;">
-                            <p style="font-size: 0.9em; color: #333;">
+                        <div style="border-top: 1px dashed #e0e0e0; padding-top: 10px;">
+                            <p style="font-size: 0.9em; color: #555;">
                                 **Model Reasoning:** *{review['reasoning']}*
                             </p>
                             <p style="font-size: 0.75em; color: #999; text-align: right; margin-top: 5px;">
