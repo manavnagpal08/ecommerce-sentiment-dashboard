@@ -1,12 +1,100 @@
 import streamlit as st
 import pandas as pd
 import joblib
+import matplotlib.pyplot as plt
+import seaborn as sns
+from wordcloud import WordCloud
 
-# ==============================
-# Load trained model & vectorizer
 # ==============================
 model = joblib.load("sentiment_model_optimized.pkl")
 vectorizer = joblib.load("tfidf_vectorizer_optimized.pkl")
+
+# ===============================
+# Helper Functions
+# ===============================
+def predict_sentiment(text):
+    vec = vectorizer.transform([text])
+    pred = model.predict(vec)[0]
+    if pred == 1:
+        return "Positive"
+    elif pred == 0:
+        return "Neutral"
+    else:
+        return "Negative"
+
+def plot_sentiment_distribution(df):
+    plt.figure(figsize=(6,4))
+    sns.countplot(x="Sentiment", data=df, palette="coolwarm")
+    plt.title("Sentiment Distribution")
+    st.pyplot(plt)
+
+def plot_wordcloud(df, sentiment=None):
+    if sentiment:
+        text = " ".join(df[df["Sentiment"]==sentiment]["Text"].tolist())
+    else:
+        text = " ".join(df["Text"].tolist())
+    wc = WordCloud(width=800, height=400, background_color="white").generate(text)
+    plt.figure(figsize=(10,5))
+    plt.imshow(wc, interpolation="bilinear")
+    plt.axis("off")
+    st.pyplot(plt)
+
+# ===============================
+# Streamlit UI
+# ===============================
+st.set_page_config(page_title="Multi-Product E-Commerce Sentiment Dashboard", layout="wide")
+st.title("🛍️ Multi-Product E-Commerce Sentiment Dashboard")
+
+# ===============================
+# Sample Dataset (multi-product)
+# ===============================
+# For demo, create a small dataset. In real, load your CSV
+data = {
+    "Product": ["Laptop","Laptop","Laptop","Phone","Phone","Headphones","Headphones","Headphones","Headphones"],
+    "Text": [
+        "This laptop is amazing, super fast!", 
+        "Battery life is too short, not happy",
+        "Decent laptop for price", 
+        "Phone camera is incredible", 
+        "Phone heats up too quickly", 
+        "Headphones sound great!", 
+        "Too tight and uncomfortable", 
+        "Good bass but bad microphone", 
+        "Excellent headphones overall"
+    ]
+}
+
+df = pd.DataFrame(data)
+
+# ===============================
+# Product Selection
+# ===============================
+product_list = df["Product"].unique()
+selected_product = st.selectbox("Select Product", product_list)
+
+product_reviews = df[df["Product"] == selected_product].copy()
+product_reviews["Sentiment"] = product_reviews["Text"].apply(predict_sentiment)
+
+st.subheader(f"Reviews for {selected_product}")
+st.dataframe(product_reviews)
+
+# ===============================
+# Sentiment Distribution Graph
+# ===============================
+st.subheader("📊 Sentiment Distribution")
+plot_sentiment_distribution(product_reviews)
+
+# ===============================
+# Word Clouds
+# ===============================
+st.subheader("💬 WordCloud - All Reviews")
+plot_wordcloud(product_reviews)
+
+st.subheader("💬 WordCloud - Positive Reviews")
+plot_wordcloud(product_reviews, sentiment="Positive")
+
+st.subheader("💬 WordCloud - Negative Reviews")
+plot_wordcloud(product_reviews, sentiment="Negative")
 
 # ==============================
 # Helper: Predict sentiment
