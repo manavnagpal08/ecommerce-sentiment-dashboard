@@ -185,7 +185,7 @@ def submit_review(product_id):
         st.session_state[f"rating_select_{product_id}"] = "5 Stars"
 
 
-# --- Utility Functions for UI ---
+# --- Utility Functions for UI & Data Manipulation ---
 def get_sentiment_text(score):
     """Maps model score to display text."""
     if score == 1:
@@ -206,6 +206,8 @@ def get_sentiment_color(score):
 
 def get_star_html(rating, size="1.5rem"):
     """Generates visual star rating based on an integer (1-5)."""
+    # Ensure rating is between 0 and 5
+    rating = max(0, min(5, round(rating))) 
     full_stars = "★" * rating
     empty_stars = "☆" * (5 - rating)
     return f'<span style="color: #FFB300; font-size: {size};">{full_stars}</span><span style="color: #ccc; font-size: {size};">{empty_stars}</span>'
@@ -239,9 +241,39 @@ def generate_feature_sentiment(reviews, product_features):
     
     return df_features.sort_values(by=['Feature', 'Sentiment'])
 
-def display_product_summary(product_id, product_features):
+def get_all_product_data():
+    """Calculates all metrics for all products and returns a list of augmented product objects."""
+    all_data = []
+    
+    for product in PRODUCTS:
+        product_id = product["id"]
+        reviews = st.session_state.reviews.get(product_id, [])
+        total_reviews = len(reviews)
+        
+        avg_rating = 0.0
+        pos_rate = 0.0
+
+        if total_reviews > 0:
+            df_reviews = pd.DataFrame(reviews)
+            avg_rating = df_reviews['user_rating'].mean() # Keep full precision for sorting
+            
+            total_positive = df_reviews[df_reviews['model_score'] == 1].shape[0]
+            pos_rate = (total_positive / total_reviews) * 100
+        
+        # Augment product object with calculated metrics
+        augmented_product = product.copy()
+        augmented_product['avg_rating'] = avg_rating
+        augmented_product['total_reviews'] = total_reviews
+        augmented_product['positive_rate'] = pos_rate
+        
+        all_data.append(augmented_product)
+        
+    return all_data
+
+
+def display_product_summary(product, product_features):
     """Calculates and displays key data science metrics and charts for the product."""
-    # FIX: Use .get() defensively to prevent KeyError during unexpected state resets
+    product_id = product["id"]
     reviews = st.session_state.reviews.get(product_id, [])
     total_reviews = len(reviews)
     
@@ -257,8 +289,7 @@ def display_product_summary(product_id, product_features):
         df_reviews = pd.DataFrame(reviews)
         
         # Ratings
-        total_rating = sum(r['user_rating'] for r in reviews)
-        avg_rating = total_rating / total_reviews
+        avg_rating = df_reviews['user_rating'].mean()
         
         # Confidence
         avg_confidence = df_reviews['confidence'].mean().round(1)
@@ -278,6 +309,9 @@ def display_product_summary(product_id, product_features):
         df_reviews['score_numeric'] = df_reviews['model_score'].replace({-1: 1, 0: 3, 1: 5})
         df_reviews['rolling_avg'] = df_reviews['score_numeric'].expanding().mean().round(2)
         df_analysis = df_reviews[['date', 'rolling_avg', 'confidence']]
+    else:
+        # Use pre-calculated rating from the filtered product list (0.0 if no reviews)
+        avg_rating = product.get('avg_rating', 0.0)
 
     # --- UI Display Block ---
     
@@ -542,7 +576,7 @@ def display_overall_dashboard():
 st.set_page_config(
     page_title="E-commerce Sentiment Project", 
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded" # Changed to expanded for visibility
 )
 
 # Custom CSS for a beautiful, premium, and clean UI
@@ -592,7 +626,12 @@ st.markdown("""
         box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
         border-left: 5px solid #00bcd4; /* Teal accent */
     }
-
+    
+    /* Sidebar styling for filters */
+    [data-testid="stSidebar"] {
+        background-color: #f0f8ff; /* Light blue background for sidebar */
+    }
+    
     /* --- SCORECARD STYLING --- */
     .scorecard-grid {
         display: flex;
@@ -678,18 +717,81 @@ else:
     
     # 1. Store Overview (Top of the page)
     display_overall_dashboard()
+    
+    # --- Sidebar Filters and Sorting Logic (New Interactive Section) ---
+    
+    st.sidebar.header("🔍 Filter & Sort Products")
+    st.sidebar.markdown("---")
+
+    # Get all product data with calculated metrics
+    all_product_data = get_all_product_data()
+    
+    # A. Filter by Minimum Average Rating (Sidebar Slider)
+    min_rating = st.sidebar.slider(
+        "Minimum Avg User Rating:",
+        min_value=0.0,
+        max_value=5.0,
+        value=0.0,
+        step=0.1,
+        help="Only display products with this average user rating or higher."
+    )
+    
+    # B. Sort By (Sidebar Selectbox)
+    sort_options = {
+        "Product Name (A-Z)": ("name", False),
+        "Price (Low to High)": ("price", False),
+        "Price (High to Low)": ("price", True),
+        "Avg User Rating (High to Low)": ("avg_rating", True),
+        "Total Reviews (High to Low)": ("total_reviews", True),
+    }
+    
+    sort_label = st.sidebar.selectbox("Sort Products By:", list(sort_options.keys()))
+    sort_key_config = sort_options[sort_label]
+    
+    # --- Apply Filtering ---
+    filtered_products = [
+        p for p in all_product_data
+        if p.get('avg_rating', 0.0) >= min_rating
+    ]
+    
+    # --- Apply Sorting ---
+    if isinstance(sort_key_config, tuple):
+        sort_key, reverse = sort_key_config
+        # Use a lambda for stable sorting, handling potential None/0 values
+        filtered_products.sort(key=lambda x: x.get(sort_key, 0) if isinstance(x.get(sort_key, 0), (int, float)) else 0, reverse=reverse)
+    else:
+        # Sort by Name (string)
+        filtered_products.sort(key=lambda x: x.get(sort_key_config, ""))
 
     # Separator for individual products
     st.markdown("<hr style='margin: 3rem 0; border-top: 5px solid #00bcd4;'>", unsafe_allow_html=True)
     st.markdown("## 🛒 Individual Product Deep Dives")
+    
+    # Display the result count
+    st.subheader(f"Showing {len(filtered_products)} Products")
+    if not filtered_products:
+        st.info("No products match the current filter and sort criteria.")
+
 
     # 2. Product Cards (Iterated down the page)
-    for i, product in enumerate(PRODUCTS):
+    for product in filtered_products:
         
         # Outer card/container for the entire product section
         st.markdown(f'<div id="{product["id"]}" class="product-master-card">', unsafe_allow_html=True)
         
-        st.header(product["name"])
+        # Display product name, price, and current rating in the header
+        rating_html = get_star_html(product.get('avg_rating', 0.0), "1.5rem")
+        
+        st.markdown(f"""
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h2 style="margin-bottom: 0;">{product["name"]}</h2>
+                <div style="text-align: right;">
+                    <p style="font-size: 1.5em; font-weight: 700; color: #1a1a1a; margin: 0;">${product['price']:.2f}</p>
+                    <p style="margin: 0;">{rating_html} ({product.get('total_reviews', 0)} reviews)</p>
+                </div>
+            </div>
+            <hr>
+        """, unsafe_allow_html=True)
         
         # --- Product Detail Card (Image & Description) ---
         with st.container():
@@ -738,7 +840,7 @@ else:
         st.markdown("<br>", unsafe_allow_html=True) 
 
         # --- Data Science Dashboard ---
-        display_product_summary(product["id"], product["features"])
+        display_product_summary(product, product["features"])
         
         st.markdown("---")
         st.subheader("💬 Customer Feedback")
