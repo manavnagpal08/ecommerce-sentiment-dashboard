@@ -31,11 +31,11 @@ def load_assets():
     """Loads the pickled model and vectorizer."""
     try:
         # Load the model (LinearSVC)
-        with open('sentiment_model_optimized.pkl', 'rb') as f:
+        with open('sentiment_model.pkl', 'rb') as f:
             model = pickle.load(f)
 
         # Load the vectorizer (TfidfVectorizer)
-        with open('tfidf_vectorizer_optimized.pkl', 'rb') as f:
+        with open('tfidf_vectorizer.pkl', 'rb') as f:
             vectorizer = pickle.load(f)
             
         return model, vectorizer
