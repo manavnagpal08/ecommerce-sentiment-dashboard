@@ -284,10 +284,14 @@ def display_product_summary(product_id, product_features):
     # 1. Product Performance Metrics
     st.markdown("### 📈 Product Performance Snapshot")
     
+    # Calculate percentages defensively to prevent ZeroDivisionError
+    pos_rate = (sentiment_counts['Positive'] / total_reviews * 100) if total_reviews > 0 else 0.0
+    neg_rate = (sentiment_counts['Negative'] / total_reviews * 100) if total_reviews > 0 else 0.0
+    neut_rate = (sentiment_counts['Neutral'] / total_reviews * 100) if total_reviews > 0 else 0.0
+
     with st.container(border=True):
         st.markdown('<div class="scorecard-grid">', unsafe_allow_html=True)
         
-        # Use custom HTML structure for metrics to bypass default Streamlit metric styling
         col_avg, col_pos, col_neg, col_neut = st.columns(4)
         
         with col_avg:
@@ -306,7 +310,7 @@ def display_product_summary(product_id, product_features):
                     <div class="scorecard-label">Model Positive</div>
                     <div class="scorecard-value">{sentiment_counts['Positive']}</div>
                     <div class="scorecard-rate" style="color: #38b000;">
-                        +{sentiment_counts['Positive'] / total_reviews * 100:.1f}%
+                        +{pos_rate:.1f}%
                     </div>
                 </div>
             """, unsafe_allow_html=True)
@@ -318,7 +322,7 @@ def display_product_summary(product_id, product_features):
                     <div class="scorecard-label">Model Negative</div>
                     <div class="scorecard-value">{sentiment_counts['Negative']}</div>
                     <div class="scorecard-rate" style="color: #dc2f02;">
-                        -{sentiment_counts['Negative'] / total_reviews * 100:.1f}%
+                        -{neg_rate:.1f}%
                     </div>
                 </div>
             """, unsafe_allow_html=True)
@@ -330,7 +334,7 @@ def display_product_summary(product_id, product_features):
                     <div class="scorecard-label">Model Neutral</div>
                     <div class="scorecard-value">{sentiment_counts['Neutral']}</div>
                     <div class="scorecard-rate">
-                        {sentiment_counts['Neutral'] / total_reviews * 100:.1f}%
+                        {neut_rate:.1f}%
                     </div>
                 </div>
             """, unsafe_allow_html=True)
@@ -460,7 +464,7 @@ def display_overall_dashboard():
     st.markdown("---")
 
     if not all_reviews:
-        st.warning("No reviews submitted across the entire store yet. Submit a few reviews in the product tabs to populate this dashboard!")
+        st.warning("No reviews submitted across the entire store yet. Submit a few reviews in the product cards to populate this dashboard!")
         return
         
     df_all = pd.DataFrame(all_reviews)
@@ -557,16 +561,27 @@ st.markdown("""
         border-bottom: 2px solid #00bcd4; /* Teal accent */
         padding-bottom: 5px;
     }
-    
-    /* Tabs Styling - Clean and Professional */
-    .stTabs [data-baseweb="tab-list"] button [data-testid="stMarkdownContainer"] p{
-        font-size: 1.25rem;
-        font-weight: 600;
-        color: #333333; 
+
+    /* Primary Heading for Product Sections */
+    h2 {
+        color: #00bcd4;
+        font-weight: 800;
+        margin-top: 0 !important;
+        padding-top: 0 !important;
     }
-    .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {
-        border-bottom: 3px solid #00bcd4; /* Teal accent */
-        color: #00bcd4 !important;
+
+    /* Product Master Card - The wrapper for each product */
+    .product-master-card {
+        background-color: #ffffff;
+        border-radius: 15px;
+        padding: 30px;
+        margin-bottom: 40px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        border: 1px solid #e0e0e0;
+        transition: all 0.3s;
+    }
+    .product-master-card:hover {
+        box-shadow: 0 15px 40px rgba(0, 0, 0, 0.15);
     }
     
     /* Metric styling - Defined and Clean */
@@ -578,7 +593,7 @@ st.markdown("""
         border-left: 5px solid #00bcd4; /* Teal accent */
     }
 
-    /* --- NEW SCORECARD STYLING --- */
+    /* --- SCORECARD STYLING --- */
     .scorecard-grid {
         display: flex;
         justify-content: space-between;
@@ -587,7 +602,7 @@ st.markdown("""
         margin-bottom: 15px;
     }
     .scorecard-metric {
-        background-color: #ffffff;
+        background-color: #f9f9fb; /* Lighter background for metrics */
         border-radius: 12px;
         padding: 20px 15px;
         text-align: center;
@@ -653,137 +668,144 @@ st.markdown("""
 
 
 st.title("🔬 Advanced E-commerce Sentiment Analysis Dashboard")
-st.markdown("This platform simulates an enterprise-level analytics tool, leveraging a **Local SVM Sentiment Model** to provide **data-driven insights** across products.")
+st.markdown("This scrollable dashboard provides a holistic view of store performance, followed by deep-dive analysis cards for each product, leveraging a **Local SVM Sentiment Model**.")
 st.markdown("---")
 
 
 if not model or not vectorizer:
     st.warning("Model assets are not loaded. Cannot run predictions.")
 else:
-    all_tabs_names = ["🌎 E-commerce Overview"] + [p["name"] for p in PRODUCTS]
-    all_tabs = st.tabs(all_tabs_names)
     
-    with all_tabs[0]:
-        display_overall_dashboard()
+    # 1. Store Overview (Top of the page)
+    display_overall_dashboard()
 
+    # Separator for individual products
+    st.markdown("<hr style='margin: 3rem 0; border-top: 5px solid #00bcd4;'>", unsafe_allow_html=True)
+    st.markdown("## 🛒 Individual Product Deep Dives")
+
+    # 2. Product Cards (Iterated down the page)
     for i, product in enumerate(PRODUCTS):
-        with all_tabs[i + 1]: 
+        
+        # Outer card/container for the entire product section
+        st.markdown(f'<div id="{product["id"]}" class="product-master-card">', unsafe_allow_html=True)
+        
+        st.header(product["name"])
+        
+        # --- Product Detail Card (Image & Description) ---
+        with st.container():
+            col_img, col_desc = st.columns([1, 2])
             
-            st.header(product["name"])
+            with col_img:
+                st.image(product["image_url"], caption=f"Price: ${product['price']:.2f}", use_column_width=True)
+                
+            with col_desc:
+                st.subheader("Product Details")
+                st.write(product["description"])
+                st.markdown(f"**Key Features:** `{'`, `'.join(product['features'])}`")
+
+        st.markdown("---")
+
+        # --- Review Submission Form ---
+        with st.container(border=True):
+            st.subheader("📝 Submit Your Review for Analysis")
             
-            # --- Product Detail Card (Image & Description) ---
-            with st.container(border=True):
-                col_img, col_desc = st.columns([1, 2])
+            with st.form(key=f"form_{product['id']}", clear_on_submit=False):
+                col_rating, col_review = st.columns([1, 3])
                 
-                with col_img:
-                    st.image(product["image_url"], caption=f"Price: ${product['price']:.2f}", use_column_width=True)
-                    
-                with col_desc:
-                    st.subheader("Description")
-                    st.write(product["description"])
-                    st.markdown(f"**Key Features:** {', '.join(product['features'])}")
-
-            st.markdown("---")
-
-            # --- Review Submission Form ---
-            with st.container(border=True):
-                st.subheader("📝 Submit Your Review for Analysis")
-                
-                with st.form(key=f"form_{product['id']}", clear_on_submit=False):
-                    col_rating, col_review = st.columns([1, 3])
-                    
-                    with col_rating:
-                        user_rating_select = st.selectbox(
-                            "Star Rating:",
-                            options=["5 Stars", "4 Stars", "3 Stars", "2 Stars", "1 Star"],
-                            key=f"rating_select_{product['id']}"
-                        )
-
-                    with col_review:
-                        review_input = st.text_area(
-                            "Review Text (Required):",
-                            placeholder=f"What did you like or dislike about the {product['name']}?",
-                            key=f"review_input_{product['id']}",
-                            height=100,
-                            label_visibility="collapsed"
-                        )
-                    
-                    st.form_submit_button(
-                        "Submit & Run Sentiment Model",
-                        type="primary",
-                        on_click=submit_review,
-                        args=(product["id"],)
+                with col_rating:
+                    user_rating_select = st.selectbox(
+                        "Star Rating:",
+                        options=["5 Stars", "4 Stars", "3 Stars", "2 Stars", "1 Star"],
+                        key=f"rating_select_{product['id']}"
                     )
-            
-            st.markdown("<br>", unsafe_allow_html=True) 
 
-            # --- Data Science Dashboard ---
-            display_product_summary(product["id"], product["features"])
-            
-            st.markdown("---")
-            st.subheader("💬 Customer Feedback")
+                with col_review:
+                    review_input = st.text_area(
+                        "Review Text (Required):",
+                        placeholder=f"What did you like or dislike about the {product['name']}?",
+                        key=f"review_input_{product['id']}",
+                        height=100,
+                        label_visibility="collapsed"
+                    )
+                
+                st.form_submit_button(
+                    "Submit & Run Sentiment Model",
+                    type="primary",
+                    on_click=submit_review,
+                    args=(product["id"],)
+                )
+        
+        st.markdown("<br>", unsafe_allow_html=True) 
 
-            product_reviews = st.session_state.reviews.get(product["id"], [])
-            total_reviews = len(product_reviews)
+        # --- Data Science Dashboard ---
+        display_product_summary(product["id"], product["features"])
+        
+        st.markdown("---")
+        st.subheader("💬 Customer Feedback")
 
-            # --- INTERACTIVE FILTER ---
-            filter_option = st.selectbox(
-                f"Filter {product['name']} Reviews by Model Sentiment:",
-                options=["All Reviews", "Positive", "Negative", "Neutral"],
-                key=f"review_filter_{product['id']}"
-            )
+        product_reviews = st.session_state.reviews.get(product["id"], [])
+        total_reviews = len(product_reviews)
 
-            current_reviews = product_reviews
-            if filter_option != "All Reviews":
-                target_score = 1 if filter_option == "Positive" else -1 if filter_option == "Negative" else 0
-                current_reviews = [r for r in product_reviews if r['model_score'] == target_score]
+        # --- INTERACTIVE FILTER ---
+        filter_option = st.selectbox(
+            f"Filter Reviews for {product['name']} by Model Sentiment:",
+            options=["All Reviews", "Positive", "Negative", "Neutral"],
+            key=f"review_filter_{product['id']}"
+        )
 
-            st.caption(f"Displaying {len(current_reviews)} out of {total_reviews} reviews ({filter_option})")
-            
-            if current_reviews:
-                for review in current_reviews:
-                    model_score = review["model_score"]
-                    user_rating = review["user_rating"]
-                    sentiment_text = get_sentiment_text(model_score)
-                    
-                    color = get_sentiment_color(model_score)
-                    icon = "✅" if model_score == 1 else "💔" if model_score == -1 else "🟡"
-                    
-                    # Set card background and border based on sentiment
-                    card_color = "#f8fffa" if model_score == 1 else "#fff8f8" if model_score == -1 else "#fffdf0"
-                    
-                    confidence = review.get('confidence', 'N/A')
+        current_reviews = product_reviews
+        if filter_option != "All Reviews":
+            target_score = 1 if filter_option == "Positive" else -1 if filter_option == "Negative" else 0
+            current_reviews = [r for r in product_reviews if r['model_score'] == target_score]
 
-                    st.markdown(f"""
-                    <div class="review-card" style="border-left: 6px solid {color}; background-color: {card_color};">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                            <p style="font-weight: 600; margin: 0; font-size: 1.1em; color: #444;">
-                                User Rating: {get_star_html(user_rating, "1.2rem")}
-                            </p>
-                            <span class="confidence-badge">
-                                Confidence: {confidence}%
-                            </span>
-                        </div>
-                        
-                        <p style="font-style: italic; font-size: 1.05em; margin-bottom: 10px; padding-left: 5px; border-left: 1px solid #ccc;">
-                            "{review['text']}"
+        st.caption(f"Displaying {len(current_reviews)} out of {total_reviews} reviews ({filter_option})")
+        
+        if current_reviews:
+            for review in current_reviews:
+                model_score = review["model_score"]
+                user_rating = review["user_rating"]
+                sentiment_text = get_sentiment_text(model_score)
+                
+                color = get_sentiment_color(model_score)
+                icon = "✅" if model_score == 1 else "💔" if model_score == -1 else "🟡"
+                
+                # Set card background and border based on sentiment
+                card_color = "#f8fffa" if model_score == 1 else "#fff8f8" if model_score == -1 else "#fffdf0"
+                
+                confidence = review.get('confidence', 'N/A')
+
+                st.markdown(f"""
+                <div class="review-card" style="border-left: 6px solid {color}; background-color: {card_color};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <p style="font-weight: 600; margin: 0; font-size: 1.1em; color: #444;">
+                            User Rating: {get_star_html(user_rating, "1.2rem")}
                         </p>
-                        
-                        <div style="border-top: 1px dashed #e0e0e0; padding-top: 10px; display: flex; justify-content: space-between; align-items: center;">
-                            <p style="font-size: 1.2em; font-weight: 700; margin: 0; color: {color};">
-                                {icon} Model Sentiment: {sentiment_text}
-                            </p>
-                            <p style="font-size: 0.85em; color: #555; margin: 0; text-align: right;">
-                                Reviewed on: {review['date']}
-                            </p>
-                        </div>
-                        <p style="font-size: 0.9em; color: #777; margin-top: 5px; margin-bottom: 0;">
-                            🧠 **Model Reasoning:** <em>{review['reasoning']}</em>
+                        <span class="confidence-badge">
+                            Confidence: {confidence}%
+                        </span>
+                    </div>
+                    
+                    <p style="font-style: italic; font-size: 1.05em; margin-bottom: 10px; padding-left: 5px; border-left: 1px solid #ccc;">
+                        "{review['text']}"
+                    </p>
+                    
+                    <div style="border-top: 1px dashed #e0e0e0; padding-top: 10px; display: flex; justify-content: space-between; align-items: center;">
+                        <p style="font-size: 1.2em; font-weight: 700; margin: 0; color: {color};">
+                            {icon} Model Sentiment: {sentiment_text}
+                        </p>
+                        <p style="font-size: 0.85em; color: #555; margin: 0; text-align: right;">
+                            Reviewed on: {review['date']}
                         </p>
                     </div>
-                    """, unsafe_allow_html=True)
-            else:
-                st.info(f"No customer reviews matching '{filter_option}' for this product. Submit your feedback to see the model in action!")
+                    <p style="font-size: 0.9em; color: #777; margin-top: 5px; margin-bottom: 0;">
+                        🧠 **Model Reasoning:** <em>{review['reasoning']}</em>
+                    </p>
+                </div>
+                """, unsafe_allow_html=True)
+        else:
+            st.info(f"No customer reviews matching '{filter_option}' for this product. Submit your feedback to see the model in action!")
+        
+        st.markdown('</div>', unsafe_allow_html=True) # End product-master-card
 
 
 # Information footer
